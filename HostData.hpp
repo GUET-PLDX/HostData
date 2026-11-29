@@ -4,7 +4,7 @@
 module_description: Unified host business dispatch with Talos and navigation adapters
 depends:
 - id: GUET-PLDX/CMD
-  ref: 2ddbb69d82b310cb2ff6d7231209e1023186a83a
+  ref: 30b443bb9cc17a9060e7bbba33c5169cf6837b2e
 - id: GUET-PLDX/Referee
   ref: 4eb967e28d76bfb3004ddb03a565b10741f1d888
 - id: GUET-PLDX/SharedTopic
@@ -339,7 +339,7 @@ class HostData {
       Pldx::Talos::ReceiveCapabilitiesData capabilities{};
       capabilities.time_stamp = frame.time_stamp;
       capabilities.data.following =
-          cmd_->GetCtrlMode() == CMD::Mode::CMD_AUTO_CTRL;
+          cmd_->GetGimbalCtrlMode() == CMD::Mode::CMD_AUTO_CTRL;
       const auto RESULT = talos_link_->Send(capabilities, op);
       if (RESULT == LibXR::ErrorCode::OK)
         last_capabilities_time_ms_ = frame.time_stamp;

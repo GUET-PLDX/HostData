@@ -4,7 +4,7 @@
 module_description: Unified host business dispatch with Talos and navigation adapters
 depends:
 - id: GUET-PLDX/CMD
-  ref: b0c8eed1a1b601361b5e1c7e63d5a79064cd4760
+  ref: 2ddbb69d82b310cb2ff6d7231209e1023186a83a
 - id: GUET-PLDX/Referee
   ref: 4eb967e28d76bfb3004ddb03a565b10741f1d888
 - id: GUET-PLDX/SharedTopic
@@ -284,42 +284,41 @@ class HostData {
   }
 
   void CheckVisionTimeout() {
-    LibXR::Mutex::LockGuard submit_lock(vision_submit_mutex_);
+    LibXR::Mutex::LockGuard submit_lock(submit_mutex_);
+    CMD::Data data{};
     bool expired = false;
     {
       LibXR::Mutex::LockGuard lock(mutex_);
-      if (vision_online_ &&
+      if (ai_data_.gimbal_online &&
           (Now() - last_vision_time_).ToMillisecond() > 150U) {
-        vision_online_ = false;
+        ai_data_.gimbal_online = false;
+        ai_data_.gimbal = {};
+        ai_data_.launcher = {};
+        data = ai_data_;
         expired = true;
       }
     }
-    if (expired) {
-      CMD::Data data{};
-      data.ctrl_source = CMD::ControlSource::CTRL_SOURCE_AI;
-      cmd_->FeedAIGimbal(data);
-    }
+    if (expired) cmd_->FeedAI(data);
   }
 
   void OnVision(const Pldx::Talos::VisionInput& input) {
-    LibXR::Mutex::LockGuard submit_lock(vision_submit_mutex_);
+    LibXR::Mutex::LockGuard submit_lock(submit_mutex_);
     CMD::Data data{};
     {
       LibXR::Mutex::LockGuard lock(mutex_);
       const auto& target = input.frame.data;
-      data.ctrl_source = CMD::ControlSource::CTRL_SOURCE_AI;
-      data.gimbal.yaw = target.target_yaw;
-      data.gimbal.pit = input.simple ? euler_.Pitch() : target.target_pitch;
-      data.gimbal.yaw_dot = target.ref_yaw_v;
-      data.gimbal.pit_dot = target.ref_pitch_v;
-      data.gimbal.yaw_ddot = target.ref_yaw_a;
-      data.gimbal.pit_ddot = target.ref_pitch_a;
-      data.gimbal_online = true;
-      data.launcher.isfire = target.fire_advice;
+      ai_data_.gimbal.yaw = target.target_yaw;
+      ai_data_.gimbal.pit = input.simple ? euler_.Pitch() : target.target_pitch;
+      ai_data_.gimbal.yaw_dot = target.ref_yaw_v;
+      ai_data_.gimbal.pit_dot = target.ref_pitch_v;
+      ai_data_.gimbal.yaw_ddot = target.ref_yaw_a;
+      ai_data_.gimbal.pit_ddot = target.ref_pitch_a;
+      ai_data_.gimbal_online = true;
+      ai_data_.launcher.isfire = target.fire_advice;
       last_vision_time_ = Now();
-      vision_online_ = true;
+      data = ai_data_;
     }
-    cmd_->FeedAIGimbal(data);
+    cmd_->FeedAI(data);
   }
   void SendFeedback() {
     Pldx::Talos::ReceiveImuData frame{};
@@ -340,7 +339,7 @@ class HostData {
       Pldx::Talos::ReceiveCapabilitiesData capabilities{};
       capabilities.time_stamp = frame.time_stamp;
       capabilities.data.following =
-          cmd_->GetGimbalCtrlMode() == CMD::Mode::CMD_AUTO_CTRL;
+          cmd_->GetCtrlMode() == CMD::Mode::CMD_AUTO_CTRL;
       const auto RESULT = talos_link_->Send(capabilities, op);
       if (RESULT == LibXR::ErrorCode::OK)
         last_capabilities_time_ms_ = frame.time_stamp;
@@ -410,38 +409,41 @@ class HostData {
     RegisterCallback<Data, Method>(topic);
   }
   void OnChassis(const Pldx::HostDataLink::ChassisTarget& value) {
-    LibXR::Mutex::LockGuard submit_lock(chassis_submit_mutex_);
+    LibXR::Mutex::LockGuard submit_lock(submit_mutex_);
     CMD::Data data{};
     bool submit = false;
     {
       LibXR::Mutex::LockGuard lock(mutex_);
       const auto NOW = Now();
       if (tracker_.Observe(value, NOW)) {
-        latest_chassis_ = value;
-        chassis_submitted_online_ = true;
+        ai_data_.chassis =
+            Pldx::HostDataLinkDetail::MakeAIChassis(value, true).chassis;
+        ai_data_.chassis_online = true;
         submit = true;
-      } else if (chassis_submitted_online_) {
-        chassis_submitted_online_ = false;
+      } else if (ai_data_.chassis_online) {
+        ai_data_.chassis_online = false;
+        ai_data_.chassis = {};
         submit = true;
       }
-      if (submit) data = BuildAI(NOW);
+      if (submit) data = ai_data_;
     }
-    if (submit) cmd_->FeedAIChassis(data);
+    if (submit) cmd_->FeedAI(data);
   }
   void CheckChassisTimeout() {
-    LibXR::Mutex::LockGuard submit_lock(chassis_submit_mutex_);
+    LibXR::Mutex::LockGuard submit_lock(submit_mutex_);
     CMD::Data data{};
     bool submit = false;
     {
       LibXR::Mutex::LockGuard lock(mutex_);
       const auto now = Now();
-      if (chassis_submitted_online_ && !tracker_.CommandFresh(now)) {
-        chassis_submitted_online_ = false;
-        data = BuildAI(now);
+      if (ai_data_.chassis_online && !tracker_.CommandFresh(now)) {
+        ai_data_.chassis_online = false;
+        ai_data_.chassis = {};
+        data = ai_data_;
         submit = true;
       }
     }
-    if (submit) cmd_->FeedAIChassis(data);
+    if (submit) cmd_->FeedAI(data);
 
     LibXR::Mutex::LockGuard lock(mutex_);
     const auto now = Now();
@@ -657,10 +659,6 @@ class HostData {
         chassis_imu_yaw_valid_);
     offline_info_topic_.Publish(info);
   }
-  CMD::Data BuildAI(LibXR::MillisecondTimestamp now) {
-    return Pldx::HostDataLinkDetail::MakeAIChassis(latest_chassis_,
-                                                   tracker_.CommandFresh(now));
-  }
   void OnReferee(const Referee::RobotGameRefereePack& source) {
     const auto fresh = [&source](uint16_t required) {
       return source.referee_online &&
@@ -771,16 +769,13 @@ class HostData {
    private:
     HostData& owner_;
   };
-  bool vision_online_ = false;
+  CMD::Data ai_data_{};
   LibXR::MillisecondTimestamp last_vision_time_{};
   uint32_t last_capabilities_time_ms_ = 0;
   LibXR::EulerAngle<float> euler_{};
   Eigen::Matrix<float, 3, 1> gyro_{};
   Pldx::Talos::Color color_ = Pldx::Talos::Color::RED;
   float bullet_speed_{};
-
-  Pldx::HostDataLink::ChassisTarget latest_chassis_{};
-  bool chassis_submitted_online_ = false;
 
   bool tunnel_align_active_{};
   float tunnel_align_angle_rad_{};
@@ -815,8 +810,7 @@ class HostData {
 
   CMD* cmd_;
   /* 先取得提交锁，再取得状态锁；调用 CMD 时释放状态锁。 */
-  LibXR::Mutex chassis_submit_mutex_;
-  LibXR::Mutex vision_submit_mutex_;
+  LibXR::Mutex submit_mutex_;
   LibXR::Mutex mutex_;
   LibXR::Topic chassis_topic_, behavior_topic_, team_info_topic_,
       game_info_topic_, online_info_topic_, offline_info_topic_,
@@ -895,6 +889,7 @@ inline HostData::HostData(
       euler_subscriber_(euler_topic_),
       launcher_subscriber_(launcher_topic_),
       referee_subscriber_(referee_topic_) {
+  ai_data_.ctrl_source = CMD::ControlSource::CTRL_SOURCE_AI;
   gyro_subscriber_.StartWaiting();
   euler_subscriber_.StartWaiting();
   launcher_subscriber_.StartWaiting();

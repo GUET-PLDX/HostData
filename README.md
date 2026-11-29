@@ -1,49 +1,15 @@
 # HostData
 
-## 1. 模块作用
-上位机数据接入模块。把主机侧目标转换为 CMD 输入。
+HostData 是常驻的上位机业务调度模块，持有 TalosLink 与 NavLink。CMD 继续分别仲裁底盘和云台控制权。
 
-## 2. 主要函数说明
-1. ThreadFunc: 每 5 ms 接收云台、底盘、发射 Topic 数据，检查超时并更新 CMD。
-2. BuildHostCMD: 汇总有效数据；底盘输入校验、超时及重新使能逻辑均位于 HostData.hpp。
-3. OnMonitor: 监控钩子（当前为空实现）。
+- `HostData.hpp`：Topic 输入、命令寿命、原有导航行为请求、CMD 提交与业务反馈组装。
+- `TalosLink.hpp`：视觉线协议和完整目标/开火建议 Topic；无命令超时检查。
+- `NavLink.hpp`：导航线协议类型，复用 SharedTopic/SharedTopicClient；不处理 CMD。
 
-## 3. 接入步骤
-1. 添加模块并配置 host 侧 Topic 名称。
-2. 保证上位机发布数据结构与本模块一致。
-3. 检查 CMD 是否收到 AI 控制输入。
+构造参数依次为 CMD、导航 UART、视觉 UART、RamFS、角速度/欧拉角/发射/裁判 Topic 名、线程栈、优先级以及可选 Pitch/Yaw 关节 Topic 名。上层须在构造前创建 `chassis_feedback` 和 `nav_yaw_joint` 原始生产 Topic。HostData 先准备状态、业务回调及反馈订阅，最后装配接收端。
 
-标准命令流程：
-    xrobot_add_mod HostData --instance-id hostdata
-    xrobot_gen_main
-    cube-cmake --build /home/leo/Documents/bsp-dev-c/build/debug --
+保留两路 CDC、13 字节 `vx_mps/vy_mps/wz_rad_s/valid` 导航控制和 Talos 报文。零速度为停车，`valid=false` 撤销导航输入；导航达到150ms、视觉超过150ms才撤销各自输入。有效新帧直接恢复资格；同来源的状态更新和 CMD 提交串行，状态锁在调用 CMD 前释放。
 
-## 4. 配置示例（YAML）
-module: HostData
-entry_header: Modules/HostData/HostData.hpp
-constructor_args:
-  - cmd: '@cmd'
-  - host_gimbal_topic_name: "target_euler"
-  - host_chassis_data_topic_name: "host_chassis_data"
-  - host_fire_topic_name: "host_fire_notify"
-  - task_stack_depth: 1024
-  - thread_priority: LibXR::Thread::Priority::MEDIUM
-template_args:
-[]
+视觉按原1ms循环尝试反馈，能力帧距上次成功发送至少100ms。导航由原 Topic 更新触发发送，完整底盘/Yaw反馈保留生产时间戳和负载。外发七项为 team_info、game_info、online_info、offline_info、radar_info、chassis_feedback、nav_yaw_joint；radar_info 无主动生产，nav_gimbal_feedback 仅在固件内发布。
 
-## 5. 依赖与硬件
-Required Hardware:
-[]
-
-Depends:
-- pldx/CMD
-- pldx/HostDataLink
-
-## 6. 代码入口
-Modules/HostData/HostData.hpp
-
-## LibXR 2.0 静态装配
-
-使用 xrobot 1.0.1 的 `module` / 有序 `args`；构造函数显式注入外设与服务，实例按依赖顺序创建。参数名和顺序以头文件中的构造函数为准，固件示例见 `User/RobotConfig/`。
-
-保留 PLDX 控制、协议、超时与离线保护。 `OnMonitor()` 由生成的监控循环直接调用。
+验证：独立 CMake 使用 `-DLIBXR_SOURCE_DIR=<path>` 运行 Talos 协议测试；`tests/run_velocity_contract_test.sh` 检查导航速度/有效性/计数器。完整模拟双 CDC→真实 CMD→回传验证位于 MC02 工程 `tools/tests/gimbal_autoaim`，裁判链路位于 `tools/tests/referee`。实机验收单独记录。

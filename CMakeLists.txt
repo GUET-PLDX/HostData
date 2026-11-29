@@ -1,36 +1,20 @@
-# CMakeLists.txt for HostData
-
-# Add module to include path
-target_include_directories(xr PUBLIC ${CMAKE_CURRENT_LIST_DIR})
-
-# Auto-include source files
-file(GLOB MODULE_HOSTDATA_SRC CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_LIST_DIR}/*.cpp"
-  "${CMAKE_CURRENT_LIST_DIR}/*.cxx"
-  "${CMAKE_CURRENT_LIST_DIR}/*.cc"
-  "${CMAKE_CURRENT_LIST_DIR}/*.c"
-)
-
-target_sources(xr PRIVATE ${MODULE_HOSTDATA_SRC})
-
-# INTERFACE deps shell
-get_filename_component(_MODULE_DIRNAME ${CMAKE_CURRENT_LIST_DIR} NAME)
-set(_DEPS_TARGET "${_MODULE_DIRNAME}_deps")
-add_library(${_DEPS_TARGET} INTERFACE)
-
-# find_package(YourPkg REQUIRED COMPONENTS a b c)
-
-# target_link_libraries(${_DEPS_TARGET} INTERFACE
-#   # YourLibA
-#   # YourLibB
-# )
-
-# target_compile_definitions(${_DEPS_TARGET} INTERFACE
-#   # FOO=1
-# )
-# target_compile_options(${_DEPS_TARGET} INTERFACE
-#   # -Wall
-# )
-
-# Register to global
-set_property(GLOBAL APPEND PROPERTY XR_MODULE_DEPS ${_DEPS_TARGET})
+cmake_minimum_required(VERSION 3.22)
+if(TARGET xr)
+  target_include_directories(xr PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+else()
+  project(hostdata_protocol LANGUAGES C CXX ASM)
+  set(LIBXR_SOURCE_DIR "" CACHE PATH "LibXR source checkout")
+  set(LIBXR_SYSTEM linux CACHE STRING "" FORCE)
+  set(LIBXR_DRIVER "" CACHE STRING "" FORCE)
+  set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+  add_subdirectory("${LIBXR_SOURCE_DIR}" libxr)
+  target_sources(xr PRIVATE "${LIBXR_SOURCE_DIR}/driver/linux/linux_timebase.cpp")
+  target_include_directories(xr PUBLIC "${LIBXR_SOURCE_DIR}/driver/linux")
+  add_executable(talos_link_test tests/talos_link_test.cpp)
+  target_include_directories(talos_link_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(talos_link_test PRIVATE TALOS_LINK_PROTOCOL_ONLY)
+  target_compile_options(talos_link_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+  target_link_libraries(talos_link_test PRIVATE xr)
+  enable_testing()
+  add_test(NAME talos_protocol COMMAND talos_link_test)
+endif()

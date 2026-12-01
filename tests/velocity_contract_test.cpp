@@ -49,8 +49,9 @@ int main() {
     assert(std::fabs(decoded.vy + 2.5F) < 0.001F);
     assert(std::fabs(decoded.wz - 0.25F) < 0.001F);
   }
-  static_assert(AUTO_CHASSIS_MODE_ROTOR ==
-                static_cast<uint32_t>(Mode::NAVIGATION_ROTOR));
+  assert(accepted.chassis_motion == CMD::ChassisMotion::NAVIGATION);
+  assert(MotionMode(CMD::ChassisMotion::NAVIGATION_ROTOR) ==
+         Mode::NAVIGATION_ROTOR);
   assert(!tracker.CommandFresh(LibXR::MillisecondTimestamp(250U)));
   const CMD::Data expired = MakeAIChassis(
       input, tracker.CommandFresh(LibXR::MillisecondTimestamp(250U)));

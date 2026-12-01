@@ -22,8 +22,6 @@ namespace Pldx::HostDataLinkDetail {
 
 inline constexpr uint32_t COMMAND_TIMEOUT_MS = 150U;
 inline constexpr float CHASSIS_YAW_ALIGNMENT_TOLERANCE_RAD = 0.05F;
-inline constexpr uint32_t AUTO_CHASSIS_MODE_ROTOR = 6U;
-inline constexpr uint32_t AUTO_CHASSIS_MODE_NAVIGATION = 4U;
 inline constexpr uint32_t FEEDBACK_OMEGA_TIMEOUT_MS = 50U;
 inline constexpr uint32_t FEEDBACK_FIELD_TIMEOUT_MS = 250U;
 
@@ -470,32 +468,36 @@ class HostData {
     Pldx::HostDataLinkDetail::DecisionPublication publication;
     bool send_stance = false;
     {
-      LibXR::Mutex::LockGuard lock(mutex_);
-      publication = decision_.Decode(value);
-      if (!publication.accepted) return;
-      tunnel_align_active_ = value.tunnel_align_active;
-      tunnel_align_angle_rad_ = value.tunnel_align_angle_rad;
-      behavior_time_ = Now();
-      const bool stance_matches =
-          value.desire_stance == referee_stance_ &&
-          (behavior_time_ - referee_stance_time_).ToMillisecond() <= 3000U;
-      if (value.desire_stance >= 1U && value.desire_stance <= 3U &&
-          !stance_matches &&
-          (!stance_sent_ ||
-           (behavior_time_ - stance_sent_time_).ToMillisecond() >= 1000U)) {
-        stance_sent_ = true;
-        stance_sent_time_ = behavior_time_;
-        send_stance = true;
+      LibXR::Mutex::LockGuard submit_lock(submit_mutex_);
+      CMD::Data data{};
+      {
+        LibXR::Mutex::LockGuard lock(mutex_);
+        publication = decision_.Decode(value);
+        if (!publication.accepted) return;
+        ai_data_.chassis_motion = value.use_gyro_mode
+                                      ? CMD::ChassisMotion::NAVIGATION_ROTOR
+                                      : CMD::ChassisMotion::NAVIGATION;
+        data = ai_data_;
+        tunnel_align_active_ = value.tunnel_align_active;
+        tunnel_align_angle_rad_ = value.tunnel_align_angle_rad;
+        behavior_time_ = Now();
+        const bool stance_matches =
+            value.desire_stance == referee_stance_ &&
+            (behavior_time_ - referee_stance_time_).ToMillisecond() <= 3000U;
+        if (value.desire_stance >= 1U && value.desire_stance <= 3U &&
+            !stance_matches &&
+            (!stance_sent_ ||
+             (behavior_time_ - stance_sent_time_).ToMillisecond() >= 1000U)) {
+          stance_sent_ = true;
+          stance_sent_time_ = behavior_time_;
+          send_stance = true;
+        }
+        PublishOffline();
       }
-      PublishOffline();
+      cmd_->FeedAI(data);
     }
     bool use_capacitor = value.use_capacitor;
     use_capacitor_topic_.Publish(use_capacitor);
-    uint32_t chassis_mode =
-        value.use_gyro_mode
-            ? Pldx::HostDataLinkDetail::AUTO_CHASSIS_MODE_ROTOR
-            : Pldx::HostDataLinkDetail::AUTO_CHASSIS_MODE_NAVIGATION;
-    nav_chassis_mode_topic_.Publish(chassis_mode);
     auto lifter_target =
         static_cast<Pldx::LifterPosition>(value.desire_lifter_pos);
     if (lifter_target == Pldx::LifterPosition::TOP ||
@@ -814,8 +816,7 @@ class HostData {
   LibXR::Mutex mutex_;
   LibXR::Topic chassis_topic_, behavior_topic_, team_info_topic_,
       game_info_topic_, online_info_topic_, offline_info_topic_,
-      radar_info_topic_, gimbal_feedback_topic_, nav_chassis_mode_topic_,
-      use_capacitor_topic_;
+      radar_info_topic_, gimbal_feedback_topic_, use_capacitor_topic_;
   LibXR::Topic lifter_target_topic_{
       LibXR::Topic::FindOrCreate<Pldx::LifterPosition>(
           Pldx::LIFTER_TARGET_TOPIC)};
@@ -871,8 +872,6 @@ inline HostData::HostData(
       gimbal_feedback_topic_(
           LibXR::Topic::CreateTopic<Pldx::HostDataLink::GimbalFeedback>(
               Pldx::HostDataLink::GIMBAL_FEEDBACK_TOPIC)),
-      nav_chassis_mode_topic_(LibXR::Topic::CreateTopic<uint32_t>(
-          "nav_chassis_mode", nullptr, false)),
       use_capacitor_topic_(
           LibXR::Topic::CreateTopic<bool>("use_capacitor", nullptr, false)),
       vision_topic_(LibXR::Topic::FindOrCreate<Pldx::Talos::VisionInput>(

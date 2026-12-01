@@ -2,7 +2,7 @@
 
 HostData 是常驻的上位机业务调度模块，持有 TalosLink 与 NavLink。HostData 汇总完整 AI 命令，通过唯一 `CMD::FeedAI()` 即时提交；CMD 按 SD 底盘选择和 SC 云台选择独立仲裁，并允许两路分别回退遥控。Talos `following` 表示 SC 选择自瞄，与 SD 和视觉有效性无关。
 
-- `HostData.hpp`：Topic 输入、命令寿命、原有导航行为请求、CMD 提交与业务反馈组装。
+- `HostData.hpp`：Topic 输入、命令寿命、原有导航行为请求、CMD 提交与业务反馈组装。被接受的 `behavior_data` 把 `use_gyro_mode` 写入 AI 快照的 `chassis_motion` 并立即提交，首帧前为 NAVIGATION。
 - `TalosLink.hpp`：视觉线协议和完整目标/开火建议 Topic；无命令超时检查。
 - `NavLink.hpp`：导航线协议类型，复用 SharedTopic/SharedTopicClient；不处理 CMD。
 

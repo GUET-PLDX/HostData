@@ -6,11 +6,11 @@ depends:
 - id: GUET-PLDX/CMD
   ref: f197ce0b06fdde7dec11a95a15be94633e2c6f47
 - id: GUET-PLDX/Referee
-  ref: 48dc2a88b7ae7ce4ce34cc1b8b68fa1f3c3cfa2e
+  ref: 322382ff86aa1f62ced3f6ec84f529f523d2327d
 - id: GUET-PLDX/SharedTopic
-  ref: 2da4441817a366a0153a13cf59495abaaa617014
+  ref: 7414834586becb2d50de21e7f3956ff9565251e5
 - id: GUET-PLDX/SharedTopicClient
-  ref: 3e9581d0b04de3c3322ed5ebd117ea30577782f4
+  ref: 5b692c509a6fb6e644d1bcf0b5f81bdeda83900a
 === END MANIFEST === */
 // clang-format on
 #include <optional>

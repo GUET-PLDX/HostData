@@ -288,7 +288,7 @@ class HostData {
     {
       LibXR::Mutex::LockGuard lock(mutex_);
       if (ai_data_.gimbal_online &&
-          (Now() - last_vision_time_).ToMillisecond() > 150U) {
+          (Now() - last_vision_time_).ToMillisecond() > COMMAND_TIMEOUT_MS) {
         ai_data_.gimbal_online = false;
         ai_data_.gimbal = {};
         ai_data_.launcher = {};

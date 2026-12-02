@@ -4,7 +4,7 @@
 module_description: Unified host business dispatch with Talos and navigation adapters
 depends:
 - id: GUET-PLDX/CMD
-  ref: 8ab89c06f63dfeef10dc46f1d1a930caf73e9c9b
+  ref: 5bebe2117666d95ebddfe7303f6b1448a0d68ae7
 - id: GUET-PLDX/Referee
   ref: 322382ff86aa1f62ced3f6ec84f529f523d2327d
 - id: GUET-PLDX/SharedTopic
